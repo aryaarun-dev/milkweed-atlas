@@ -1,13 +1,18 @@
 const SOURCE_TAB = 'Form Responses 1';
-const SOURCE_GID = 242823859;
-const HEADERS = [
-  'Timestamp', 'Where is the garden?', 'Date ?', 'Time ?',
-  'Is the plant getting enough sunlight?',
-  'Do you see any chrysalis, caterpillars, or butterflies?',
-  'How many chrysalis/caterpillars, or butterflies do you see ? Put N/A if you answered no to previous question',
-  'How does the soil feel?', 'How does the plants look?', 'Does the garden need care?',
-  'Are there any problem in the garden?', 'How urgent is the problem?'
-];
+const SOURCE_GID = 47534679;
+const RESPONSE_HEADERS = {
+  timestamp: ['timestamp', 'w'],
+  garden: ['where is the garden'],
+  date: ['date'],
+  sunlight: ['is the plant getting enough sunlight'],
+  sighting: ['do you see any chrysalis caterpillars or butterflies'],
+  count: ['how many chrysalis caterpillars or butterflies do you see put n a if you answered no to previous question'],
+  soil: ['how does the soil feel'],
+  plants: ['how does the plants look'],
+  care: ['does the garden need care', 'what maintenance does the garden need'],
+  urgency: ['how urgent is the problem'],
+  resolution: ['resolution status']
+};
 const GARDENS = [
   { id: 'MG-001', name: 'TMSA Apex', lat: 35.7327, lng: -78.8503, approximate: true },
   { id: 'MG-002', name: 'TMSA Triangle High School' },
@@ -38,44 +43,59 @@ const CHOICES = {
 
 // Run once from Extensions → Apps Script in the linked spreadsheet.
 function setupAtlas() {
-  const book = SpreadsheetApp.getActiveSpreadsheet();
-  responseSheet_(book);
+  const spreadsheetId = PropertiesService.getScriptProperties().getProperty('ATLAS_SPREADSHEET_ID');
+  const book = spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!book) throw new Error('Set the ATLAS_SPREADSHEET_ID script property or open the script from the response spreadsheet.');
+  const source = responseSheet_(book);
+  responseColumns_(source.getRange(1, 1, 1, source.getLastColumn()).getDisplayValues()[0]);
   PropertiesService.getScriptProperties().setProperty('ATLAS_SPREADSHEET_ID', book.getId());
 }
 
 function responseSheet_(book) {
   const sheet = book.getSheetByName(SOURCE_TAB);
   if (!sheet || sheet.getSheetId() !== SOURCE_GID) throw new Error('Response tab mismatch.');
-  const headers = sheet.getRange(1, 1, 1, HEADERS.length).getDisplayValues()[0];
-  if (!HEADERS.every((header, i) => header === headers[i].trim())) {
-    throw new Error('Form headers changed. Update HEADERS and the response mapping before publishing.');
-  }
   return sheet;
+}
+
+function responseColumns_(headers) {
+  const normalized = headers.map(header => normalize_(header).replace(/[^a-z0-9]+/g, ' ').trim());
+  const columns = Object.fromEntries(Object.entries(RESPONSE_HEADERS).map(([field, aliases]) =>
+    [field, normalized.findIndex(header => aliases.includes(header))]));
+  if (['timestamp', 'garden', 'date'].some(field => columns[field] < 0)) {
+    throw new Error('Required response columns were not found.');
+  }
+  return columns;
 }
 
 function normalize_(value) {
   return String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/’/g, "'");
 }
 
-function project_(row, timezone, resolutionColumn) {
-  const location = normalize_(row[1]);
+function project_(row, timezone, columns) {
+  const location = normalize_(row[columns.garden]);
   const garden = GARDENS.find(item => [item.name, ...(item.aliases || [])]
     .some(name => normalize_(name) === location));
-  if (!garden || !(row[0] instanceof Date) || !(row[2] instanceof Date) ||
-      !Number.isFinite(+row[0]) || !Number.isFinite(+row[2])) return null;
+  const timestamp = row[columns.timestamp];
+  const observed = row[columns.date];
+  if (!garden || !(timestamp instanceof Date) || !(observed instanceof Date) ||
+      !Number.isFinite(+timestamp) || !Number.isFinite(+observed)) return null;
 
-  const report = { gardenId: garden.id, date: Utilities.formatDate(row[2], timezone, 'yyyy-MM-dd') };
-  const columns = { sunlight: 4, sighting: 5, soil: 7, plants: 8, care: 9, urgency: 11 };
-  for (const [field, index] of Object.entries(columns)) {
-    const value = normalize_(row[index]);
-    if (Object.prototype.hasOwnProperty.call(CHOICES[field], value)) report[field] = CHOICES[field][value];
+  const report = { gardenId: garden.id, date: Utilities.formatDate(observed, timezone, 'yyyy-MM-dd') };
+  for (const [field, choices] of Object.entries(CHOICES)) {
+    const value = normalize_(row[columns[field]]);
+    if (Object.prototype.hasOwnProperty.call(choices, value)) report[field] = choices[value];
   }
-  const count = String(row[6]).trim();
+  // Older submissions retained urgency answers in the renamed maintenance column.
+  const previousUrgency = normalize_(row[columns.care]);
+  if (!report.urgency && Object.prototype.hasOwnProperty.call(CHOICES.urgency, previousUrgency)) {
+    report.urgency = CHOICES.urgency[previousUrgency];
+  }
+  const count = String(row[columns.count] ?? '').trim();
   if (['Butterflies', 'Caterpillars', 'Chrysalis'].includes(report.sighting) && /^\d{1,3}$/.test(count)) {
     report.count = Number(count);
   }
   const statuses = { open: 'Open', 'in progress': 'In progress', resolved: 'Resolved' };
-  const status = normalize_(row[resolutionColumn]);
+  const status = normalize_(row[columns.resolution]);
   if (Object.prototype.hasOwnProperty.call(statuses, status)) report.resolutionStatus = statuses[status];
   return report;
 }
@@ -88,16 +108,16 @@ function doGet(event) {
     const count = source.getLastRow() - 1;
     const timezone = book.getSpreadsheetTimeZone();
     const width = source.getLastColumn();
-    const resolutionColumn = source.getRange(1, 1, 1, width).getDisplayValues()[0]
-      .findIndex((header, index) => index >= HEADERS.length && normalize_(header) === 'resolution status');
-    const reports = [];
+    const columns = responseColumns_(source.getRange(1, 1, 1, width).getDisplayValues()[0]);
+    const observations = [];
     if (count) {
-      for (const row of source.getRange(2, 1, count, Math.max(HEADERS.length, resolutionColumn + 1)).getValues()) {
-        const report = project_(row, timezone, resolutionColumn);
-        if (report) reports.push(report);
+      for (const row of source.getRange(2, 1, count, width).getValues()) {
+        const report = project_(row, timezone, columns);
+        if (report) observations.push({ report, submitted: +row[columns.timestamp] });
       }
     }
-    reports.sort((a, b) => b.date.localeCompare(a.date));
+    observations.sort((a, b) => b.report.date.localeCompare(a.report.date) || b.submitted - a.submitted);
+    const reports = observations.map(item => item.report);
     const gardens = GARDENS.map(({ id, name, lat, lng, approximate }) => ({ id, name, lat, lng, approximate }));
     payload = { ok: true, gardens, reports };
   } catch (error) {
