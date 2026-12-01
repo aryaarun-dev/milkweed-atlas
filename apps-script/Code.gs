@@ -1,5 +1,6 @@
 const SOURCE_TAB = 'Form Responses 1';
 const SOURCE_GID = 47534679;
+const SOURCE_SPREADSHEET_ID = '1bMGGPY72SrMBFVWr4tYSGOUox5HPpPmXrjsBGp_FkW0';
 const RESPONSE_HEADERS = {
   timestamp: ['timestamp', 'w'],
   garden: ['where is the garden'],
@@ -11,6 +12,9 @@ const RESPONSE_HEADERS = {
   plants: ['how does the plants look'],
   care: ['does the garden need care', 'what maintenance does the garden need'],
   urgency: ['how urgent is the problem'],
+  pests: ['do you notice any signs of pests or plant disease'],
+  maintenance: ['what maintenance does the garden need'],
+  beneficialInsects: ['do you see any beneficial insects or monarch eggs'],
   resolution: ['resolution status']
 };
 const GARDENS = [
@@ -41,11 +45,9 @@ const CHOICES = {
   }
 };
 
-// Run once from Extensions → Apps Script in the linked spreadsheet.
+// Run once from the Apps Script editor as an authorized spreadsheet user.
 function setupAtlas() {
-  const spreadsheetId = PropertiesService.getScriptProperties().getProperty('ATLAS_SPREADSHEET_ID');
-  const book = spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
-  if (!book) throw new Error('Set the ATLAS_SPREADSHEET_ID script property or open the script from the response spreadsheet.');
+  const book = SpreadsheetApp.openById(SOURCE_SPREADSHEET_ID);
   const source = responseSheet_(book);
   responseColumns_(source.getRange(1, 1, 1, source.getLastColumn()).getDisplayValues()[0]);
   PropertiesService.getScriptProperties().setProperty('ATLAS_SPREADSHEET_ID', book.getId());
@@ -89,6 +91,14 @@ function project_(row, timezone, columns) {
   const previousUrgency = normalize_(row[columns.care]);
   if (!report.urgency && Object.prototype.hasOwnProperty.call(CHOICES.urgency, previousUrgency)) {
     report.urgency = CHOICES.urgency[previousUrgency];
+  }
+  // Publish only explicitly selected observation fields, never whole rows.
+  for (const field of ['pests', 'maintenance', 'beneficialInsects']) {
+    const answer = String(row[columns[field]] ?? '').trim();
+    if (!answer) continue;
+    if (field === 'maintenance' &&
+        Object.prototype.hasOwnProperty.call(CHOICES.urgency, normalize_(answer))) continue;
+    report[field] = answer;
   }
   const count = String(row[columns.count] ?? '').trim();
   if (['Butterflies', 'Caterpillars', 'Chrysalis'].includes(report.sighting) && /^\d{1,3}$/.test(count)) {
