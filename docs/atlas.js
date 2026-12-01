@@ -66,7 +66,6 @@ function drawMap() {
 
   markers.clearLayers();
   const points = [];
-  const placed = [];
   for (const garden of feed.gardens) {
     if (!Number.isFinite(garden.lat) || !Number.isFinite(garden.lng)) continue;
     const point = [garden.lat, garden.lng];
@@ -91,25 +90,11 @@ function drawMap() {
     popup.append(link, document.createElement('br'), latest ? latest.date : 'No observation yet');
     if (garden.approximate) popup.append(document.createElement('br'), 'Approximate campus area');
     marker.bindPopup(popup);
-    placed.push({ marker, point });
   }
   if (points.length && !map.atlasBoundsSet) {
     map.fitBounds(points, { padding: [30, 30], maxZoom: 10 });
     map.atlasBoundsSet = true;
   }
-  const spreadPins = () => {
-    const pixels = [];
-    for (const { marker, point } of placed) {
-      const position = map.latLngToLayerPoint(point);
-      while (pixels.some(previous => previous.distanceTo(position) < 22)) position.x += 22;
-      pixels.push(position);
-      marker.setLatLng(map.layerPointToLatLng(position));
-    }
-  };
-  if (map.atlasSpreadPins) map.off('zoomend', map.atlasSpreadPins);
-  map.atlasSpreadPins = spreadPins;
-  map.on('zoomend', spreadPins);
-  spreadPins();
 }
 
 function render() {
@@ -134,11 +119,13 @@ function render() {
     date.dateTime = report.date;
     date.textContent = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
       .format(new Date(report.date + 'T00:00:00Z'));
-    const details = document.createElement('p');
     const sighting = report.sighting && (report.count === undefined ? report.sighting : report.sighting + ' (' + report.count + ')');
-    details.textContent = [report.plants && 'Plants: ' + report.plants, report.soil && 'Soil: ' + report.soil,
-      report.sunlight, sighting, report.care, report.urgency && 'Urgency: ' + report.urgency]
-      .filter(Boolean).join(' · ');
+    const observations = [
+      ['Plants', report.plants], ['Soil', report.soil], ['Sunlight', report.sunlight],
+      ['Sightings', sighting], ['Care', report.care], ['Pests or disease', report.pests],
+      ['Maintenance', report.maintenance], ['Beneficial insects or monarch eggs', report.beneficialInsects],
+      ['Urgency', report.urgency]
+    ];
     item.append(heading, date);
     if (['Open', 'In progress', 'Resolved'].includes(report.resolutionStatus)) {
       const badge = document.createElement('span');
@@ -147,7 +134,12 @@ function render() {
       badge.textContent = 'Status: ' + report.resolutionStatus;
       item.append(badge);
     }
-    item.append(details);
+    for (const [label, value] of observations) {
+      if (!value) continue;
+      const details = document.createElement('p');
+      details.textContent = label + ': ' + value;
+      item.append(details);
+    }
     return item;
   });
   document.querySelector('#observations').replaceChildren(...entries);
@@ -161,7 +153,7 @@ function render() {
   }
   document.querySelector('#report-help').textContent = (garden ?
     (prefilled ? 'Confirm ' + garden.name + ' in the Google Form.' : 'Select ' + garden.name + ' in the Google Form.') :
-    'Choose the school in the Google Form.') + ' Leave names and contact details out of your observation.';
+    'Choose the school in the Google Form.') + ' Observation answers may appear publicly. Leave out names and contact details.';
   const cards = feed.gardens.map(item => {
     const li = document.createElement('li');
     const link = document.createElement('a');
