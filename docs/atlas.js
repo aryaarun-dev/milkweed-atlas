@@ -71,7 +71,7 @@ function drawMap() {
     const point = [garden.lat, garden.lng];
     points.push(point);
     const latest = feed.reports.find(report => report.gardenId === garden.id);
-    const color = latest?.plants === 'Healthy' ? '#247657' :
+    const color = latest?.resolutionStatus === 'Resolved' || latest?.plants === 'Healthy' ? '#247657' :
       latest?.plants === 'Needs attention' ? '#a94917' : '#5e6c62';
 
     const marker = L.marker(point, {
@@ -208,7 +208,7 @@ async function loadFeed() {
     });
     feed.reports = payload.reports;
     loaded = true;
-    feedStatus.textContent = 'Marker colors reflect the latest reported plant condition.';
+    feedStatus.textContent = 'Marker colors reflect the latest observation and its resolution status.';
     buildSelector();
     render();
   } catch {

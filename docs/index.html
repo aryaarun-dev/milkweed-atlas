@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="style.css?v=3">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script defer src="config.js?v=3"></script>
-  <script defer src="atlas.js?v=6"></script>
+  <script defer src="atlas.js?v=7"></script>
 </head>
 <body>
   <header class="top">
@@ -38,7 +38,7 @@
         <button type="button" id="refresh" hidden>Refresh map</button>
       </div>
       <div id="map" aria-label="Map of school gardens"></div>
-      <div class="legend" aria-label="Map legend"><span><i class="dot healthy"></i> Healthy plants</span><span><i class="dot attention"></i> Needs attention</span><span><i class="dot neutral"></i> No reported plant status</span></div>
+      <div class="legend" aria-label="Map legend"><span><i class="dot healthy"></i> Healthy plants or resolved</span><span><i class="dot attention"></i> Needs attention</span><span><i class="dot neutral"></i> No reported plant status</span></div>
       <div class="selector"><label for="garden">Garden</label><select id="garden"><option value="">All gardens</option></select></div>
     </section>
     <section id="history" class="panel history" aria-labelledby="history-heading">
